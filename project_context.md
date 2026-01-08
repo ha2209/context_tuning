@@ -13,7 +13,7 @@ These instructions define how Copilot should generate and modify code for quanti
   - Avoid script-style or procedural code except for minimal entrypoints
   - Design for extensibility and reusability across multiple research projects
 - **Package Management**: pip with venv (or conda for financial libraries requiring specialized builds)
-- **Testing Framework**: unittest (standard library) with pytest as an alternative for complex parametrized tests
+- **Testing Framework**: pytest (with powerful fixtures, parametrization, and plugins)
 - **Packaging**: Installable with `pip install .` using pyproject.toml with src/ layout
 - **Repository Host**: GitHub Enterprise (internal) or GitHub (for open-source derivatives)
 - **Data Handling**: Pandas, NumPy, and Polars for high-performance operations
@@ -122,21 +122,452 @@ Copilot must follow these standards when creating or editing code:
 - For numerical computations, handle edge cases (division by zero, negative square roots, etc.)
 
 ### Testing
-- Every non-trivial class or function must have corresponding unittest test cases in `tests/`
-- Use the `unittest.TestCase` style with clear method names and assertions
+
+**Use pytest as the standard testing framework for all projects.**
+
+#### Core Testing Requirements
+- Every non-trivial class or function must have corresponding pytest test cases in `tests/`
+- Use pytest's fixture system for test data and setup/teardown
+- Use descriptive test function names: `test_<function>_<scenario>_<expected_result>`
 - **Test Coverage Requirements**:
   - Unit tests: >80% code coverage
   - Integration tests for data pipelines and end-to-end workflows
   - Regression tests for financial calculations (compare against known results)
-- **Financial Testing Best Practices**:
-  - Use fixture data that represents realistic market scenarios
-  - Test boundary conditions (zero prices, extreme volatility, edge dates)
-  - Validate against known closed-form solutions where available
-  - Use property-based testing (hypothesis) for invariants (e.g., put-call parity)
-  - Mock external data sources and APIs in unit tests
-  - Separate fast unit tests from slow integration tests
-- When suggesting new features, also suggest matching tests and how to run them
-- Example test command: `python -m unittest discover -s tests/unit -p "test_*.py"`
+  - Use `pytest-cov` for coverage reporting
+
+#### Financial Testing Best Practices
+- **Fixtures**: Use pytest fixtures for market data, instruments, and test portfolios
+- **Parametrization**: Test multiple scenarios with `@pytest.mark.parametrize`
+- **Boundary Conditions**: Test edge cases (zero prices, extreme volatility, edge dates)
+- **Regression Testing**: Validate against known closed-form solutions
+- **Property-Based Testing**: Use `hypothesis` for invariants (e.g., put-call parity)
+- **Mocking**: Mock external data sources and APIs in unit tests with `pytest-mock`
+- **Test Organization**: Use markers to separate test types
+  - `@pytest.mark.unit` - Fast unit tests
+  - `@pytest.mark.integration` - Integration tests
+  - `@pytest.mark.slow` - Long-running tests (Monte Carlo, backtests)
+  - `@pytest.mark.regression` - Regression tests against known values
+
+#### Pytest Configuration
+
+**File: `pyproject.toml`** (add to existing configuration):
+```toml
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "unit: Fast unit tests",
+    "integration: Integration tests",
+    "slow: Slow tests (Monte Carlo, backtests)",
+    "regression: Regression tests against known values",
+]
+addopts = [
+    "-v",                          # Verbose output
+    "--strict-markers",            # Error on unknown markers
+    "--cov=src",                   # Coverage for src/ directory
+    "--cov-report=html",           # HTML coverage report
+    "--cov-report=term-missing",   # Show missing lines in terminal
+    "--tb=short",                  # Shorter traceback format
+]
+# Optionally ignore slow tests by default
+# addopts = ["-m", "not slow"]
+```
+
+#### Test Commands
+
+```bash
+# Run all tests
+pytest
+
+# Run only unit tests (fast)
+pytest -m unit
+
+# Run with coverage
+pytest --cov=src --cov-report=html
+
+# Run specific test file
+pytest tests/unit/test_pricing.py
+
+# Run specific test function
+pytest tests/unit/test_pricing.py::test_black_scholes_call_option
+
+# Run tests matching pattern
+pytest -k "option"
+
+# Run with verbose output and show print statements
+pytest -v -s
+
+# Run only fast tests (exclude slow)
+pytest -m "not slow"
+
+# Run in parallel (requires pytest-xdist)
+pytest -n auto
+```
+
+#### Example: Basic Pytest Test
+
+**File: `tests/unit/test_pricing.py`**
+```python
+import pytest
+import numpy as np
+from decimal import Decimal
+from src.models.pricing import BlackScholesModel, OptionType
+
+
+class TestBlackScholesModel:
+    """Tests for Black-Scholes option pricing model."""
+    
+    def test_call_option_pricing_basic(self):
+        """Test call option pricing with standard parameters."""
+        model = BlackScholesModel()
+        price = model.price(
+            spot=100.0,
+            strike=100.0,
+            time_to_maturity=1.0,
+            risk_free_rate=0.05,
+            volatility=0.2,
+            option_type=OptionType.CALL,
+        )
+        
+        # Expected value calculated independently
+        assert price == pytest.approx(10.45, rel=0.01)
+    
+    def test_put_call_parity(self):
+        """Test that put-call parity holds."""
+        model = BlackScholesModel()
+        S, K, T, r, sigma = 100.0, 100.0, 1.0, 0.05, 0.2
+        
+        call_price = model.price(S, K, T, r, sigma, OptionType.CALL)
+        put_price = model.price(S, K, T, r, sigma, OptionType.PUT)
+        
+        # Put-Call Parity: C - P = S - K*exp(-rT)
+        parity_diff = call_price - put_price
+        expected_diff = S - K * np.exp(-r * T)
+        
+        assert parity_diff == pytest.approx(expected_diff, abs=0.01)
+    
+    def test_option_price_increases_with_volatility(self):
+        """Test that option price increases with volatility."""
+        model = BlackScholesModel()
+        params = dict(spot=100, strike=100, time_to_maturity=1, risk_free_rate=0.05)
+        
+        price_low_vol = model.price(**params, volatility=0.1, option_type=OptionType.CALL)
+        price_high_vol = model.price(**params, volatility=0.3, option_type=OptionType.CALL)
+        
+        assert price_high_vol > price_low_vol
+    
+    def test_option_price_at_zero_volatility_raises_error(self):
+        """Test that zero volatility raises appropriate error."""
+        model = BlackScholesModel()
+        
+        with pytest.raises(ValueError, match="Volatility must be positive"):
+            model.price(
+                spot=100, strike=100, time_to_maturity=1,
+                risk_free_rate=0.05, volatility=0.0, option_type=OptionType.CALL
+            )
+
+
+@pytest.mark.regression
+class TestBlackScholesRegression:
+    """Regression tests against known benchmark values."""
+    
+    # Known test cases from academic literature
+    BENCHMARK_CASES = [
+        # (S, K, T, r, sigma, option_type, expected_price)
+        (100, 100, 1.0, 0.05, 0.2, OptionType.CALL, 10.4506),
+        (100, 110, 1.0, 0.05, 0.2, OptionType.CALL, 5.7897),
+        (100, 90, 1.0, 0.05, 0.2, OptionType.PUT, 2.8264),
+    ]
+    
+    @pytest.mark.parametrize(
+        "spot,strike,maturity,rate,vol,opt_type,expected",
+        BENCHMARK_CASES,
+        ids=["ATM_call", "OTM_call", "OTM_put"]
+    )
+    def test_against_benchmark_values(
+        self, spot, strike, maturity, rate, vol, opt_type, expected
+    ):
+        """Test pricing against known benchmark values."""
+        model = BlackScholesModel()
+        price = model.price(spot, strike, maturity, rate, vol, opt_type)
+        assert price == pytest.approx(expected, rel=0.001)
+```
+
+#### Example: Pytest Fixtures for Financial Data
+
+**File: `tests/conftest.py`** (shared fixtures across all tests)
+```python
+import pytest
+import pandas as pd
+import numpy as np
+from datetime import datetime, timedelta
+from pathlib import Path
+
+
+@pytest.fixture
+def sample_market_data():
+    """Fixture providing sample market data for testing."""
+    dates = pd.date_range(start="2025-01-01", end="2025-12-31", freq="D")
+    np.random.seed(42)
+    
+    return pd.DataFrame({
+        "date": dates,
+        "open": 100 + np.random.randn(len(dates)).cumsum(),
+        "high": 102 + np.random.randn(len(dates)).cumsum(),
+        "low": 98 + np.random.randn(len(dates)).cumsum(),
+        "close": 100 + np.random.randn(len(dates)).cumsum(),
+        "volume": np.random.randint(1_000_000, 10_000_000, len(dates)),
+    })
+
+
+@pytest.fixture
+def sample_portfolio():
+    """Fixture providing a sample portfolio for testing."""
+    return {
+        "AAPL": {"shares": 100, "cost_basis": 150.00},
+        "GOOGL": {"shares": 50, "cost_basis": 2800.00},
+        "MSFT": {"shares": 75, "cost_basis": 320.00},
+    }
+
+
+@pytest.fixture
+def mock_data_dir(tmp_path):
+    """Fixture providing temporary directory for test data."""
+    data_dir = tmp_path / "test_data"
+    data_dir.mkdir()
+    return data_dir
+
+
+@pytest.fixture
+def option_params():
+    """Fixture providing standard option parameters."""
+    return {
+        "spot": 100.0,
+        "strike": 100.0,
+        "time_to_maturity": 1.0,
+        "risk_free_rate": 0.05,
+        "volatility": 0.2,
+    }
+
+
+@pytest.fixture(scope="session")
+def test_config():
+    """Session-scoped fixture for test configuration."""
+    return {
+        "tolerance": 1e-6,
+        "random_seed": 42,
+        "simulation_paths": 10000,
+    }
+```
+
+#### Example: Parametrized Tests
+
+```python
+import pytest
+from src.analytics.risk import calculate_var
+
+
+class TestVaRCalculation:
+    """Tests for Value at Risk calculation."""
+    
+    @pytest.mark.parametrize(
+        "returns,confidence_level,expected_var",
+        [
+            ([-0.02, -0.01, 0.00, 0.01, 0.02], 0.95, -0.019),
+            ([-0.05, -0.03, -0.01, 0.01, 0.03], 0.95, -0.047),
+            ([-0.02, -0.01, 0.00, 0.01, 0.02], 0.99, -0.0198),
+        ],
+        ids=["low_vol", "high_vol", "99pct_confidence"]
+    )
+    def test_var_calculation(
+        self, returns, confidence_level, expected_var
+    ):
+        """Test VaR calculation with different scenarios."""
+        var = calculate_var(returns, confidence_level)
+        assert var == pytest.approx(expected_var, abs=0.001)
+```
+
+#### Example: Testing with Mocks
+
+```python
+import pytest
+from unittest.mock import Mock, patch, call
+from src.data.market_data_loader import MarketDataLoader
+
+
+class TestMarketDataLoader:
+    """Tests for market data loader."""
+    
+    @patch("src.data.market_data_loader.requests.get")
+    def test_fetch_data_from_api(self, mock_get):
+        """Test fetching data from external API."""
+        # Setup mock response
+        mock_response = Mock()
+        mock_response.status_code = 200
+        mock_response.json.return_value = {
+            "symbol": "AAPL",
+            "price": 150.00,
+        }
+        mock_get.return_value = mock_response
+        
+        # Test
+        loader = MarketDataLoader()
+        data = loader.fetch_price("AAPL")
+        
+        # Assertions
+        assert data["symbol"] == "AAPL"
+        assert data["price"] == 150.00
+        mock_get.assert_called_once()
+    
+    def test_load_from_file(self, mock_data_dir, sample_market_data):
+        """Test loading data from file."""
+        # Write test data
+        data_file = mock_data_dir / "AAPL.csv"
+        sample_market_data.to_csv(data_file, index=False)
+        
+        # Load and verify
+        loader = MarketDataLoader(data_dir=mock_data_dir)
+        loaded_data = loader.load_prices("AAPL")
+        
+        assert len(loaded_data) == len(sample_market_data)
+        assert "close" in loaded_data.columns
+```
+
+#### Example: Property-Based Testing with Hypothesis
+
+```python
+import pytest
+from hypothesis import given, strategies as st
+import numpy as np
+from src.models.pricing import BlackScholesModel, OptionType
+
+
+class TestBlackScholesProperties:
+    """Property-based tests for Black-Scholes model."""
+    
+    @given(
+        spot=st.floats(min_value=50, max_value=200),
+        strike=st.floats(min_value=50, max_value=200),
+        volatility=st.floats(min_value=0.1, max_value=1.0),
+    )
+    def test_call_price_always_positive(
+        self, spot, strike, volatility
+    ):
+        """Property: Call option price should always be non-negative."""
+        model = BlackScholesModel()
+        price = model.price(
+            spot=spot,
+            strike=strike,
+            time_to_maturity=1.0,
+            risk_free_rate=0.05,
+            volatility=volatility,
+            option_type=OptionType.CALL,
+        )
+        assert price >= 0
+    
+    @given(
+        spot=st.floats(min_value=80, max_value=120),
+        strike=st.floats(min_value=80, max_value=120),
+    )
+    def test_put_call_parity_property(self, spot, strike):
+        """Property: Put-call parity should always hold."""
+        model = BlackScholesModel()
+        T, r, sigma = 1.0, 0.05, 0.2
+        
+        call = model.price(spot, strike, T, r, sigma, OptionType.CALL)
+        put = model.price(spot, strike, T, r, sigma, OptionType.PUT)
+        
+        parity_lhs = call - put
+        parity_rhs = spot - strike * np.exp(-r * T)
+        
+        assert parity_lhs == pytest.approx(parity_rhs, abs=0.01)
+```
+
+#### Example: Integration Tests
+
+```python
+import pytest
+import pandas as pd
+from src.pipelines.backtest_pipeline import BacktestPipeline
+
+
+@pytest.mark.integration
+class TestBacktestPipeline:
+    """Integration tests for backtesting pipeline."""
+    
+    def test_full_backtest_pipeline(
+        self, sample_market_data, tmp_path
+    ):
+        """Test complete backtest pipeline from data load to results."""
+        # Setup
+        output_dir = tmp_path / "backtest_results"
+        pipeline = BacktestPipeline(
+            strategy="mean_reversion",
+            start_date="2025-01-01",
+            end_date="2025-12-31",
+        )
+        
+        # Execute
+        results = pipeline.run(data=sample_market_data)
+        pipeline.save_results(output_dir)
+        
+        # Verify
+        assert results["total_return"] is not None
+        assert results["sharpe_ratio"] is not None
+        assert (output_dir / "backtest_report.html").exists()
+        assert (output_dir / "trades.csv").exists()
+
+
+@pytest.mark.slow
+class TestMonteCarloSimulation:
+    """Slow tests for Monte Carlo simulations."""
+    
+    def test_monte_carlo_convergence(self, test_config):
+        """Test that Monte Carlo simulation converges to expected value."""
+        from src.models.monte_carlo import MonteCarloSimulation
+        
+        sim = MonteCarloSimulation(
+            n_paths=test_config["simulation_paths"],
+            random_seed=test_config["random_seed"],
+        )
+        
+        result = sim.price_european_option(
+            spot=100, strike=100, maturity=1.0,
+            rate=0.05, volatility=0.2
+        )
+        
+        # Should converge to Black-Scholes price
+        expected = 10.45  # Known Black-Scholes value
+        assert result == pytest.approx(expected, rel=0.05)
+```
+
+#### Testing Best Practices Summary
+
+1. **Organization**: Use markers to organize tests by type and speed
+2. **Fixtures**: Create reusable fixtures in `conftest.py`
+3. **Parametrization**: Test multiple scenarios efficiently
+4. **Mocking**: Isolate units by mocking external dependencies
+5. **Coverage**: Maintain >80% coverage, check with `pytest --cov`
+6. **Regression**: Keep tests for known values to prevent regressions
+7. **Property Testing**: Use hypothesis for mathematical invariants
+8. **Naming**: Use descriptive test names that document behavior
+9. **Fast Tests**: Keep unit tests fast (<100ms each)
+10. **CI/CD**: Run tests automatically on every commit
+
+#### Required Pytest Plugins
+
+Add to `requirements-dev.txt`:
+```
+pytest>=7.4.0
+pytest-cov>=4.1.0          # Coverage reporting
+pytest-mock>=3.11.0        # Enhanced mocking
+pytest-xdist>=3.3.0        # Parallel test execution
+pytest-timeout>=2.1.0      # Timeout for slow tests
+pytest-benchmark>=4.0.0    # Performance benchmarking
+hypothesis>=6.82.0         # Property-based testing
+```
 
 ### Code Quality & Performance
 - **Linting & Formatting**:
@@ -356,25 +787,43 @@ def calculate_price(params: Dict[str, Any]) -> Decimal:
 **Logging configuration should be centralized** in `src/utils/logging_config.py` (see template in Common Patterns section below).
 
 #### Testing Logging
-- Use `unittest.mock` to capture log output in tests
+- Use pytest with `caplog` fixture or `unittest.mock` to capture log output
 - Verify that critical operations generate expected log entries
 - Test log rotation and archival mechanisms
 - Validate log format and required fields
-- Example:
+- Example with pytest:
 ```python
-import unittest
-from unittest.mock import patch
+import pytest
 import logging
+from src.models.pricing import calculate_price
 
-class TestLogging(unittest.TestCase):
-    def test_calculation_logs_audit_trail(self):
-        with patch('logging.Logger.info') as mock_log:
-            result = calculate_price({"instrument_id": "TEST_001"})
-            
-            # Verify audit log was created
-            mock_log.assert_called()
-            call_args = mock_log.call_args
-            self.assertIn("CALCULATION_COMPLETE", str(call_args))
+
+def test_calculation_logs_audit_trail(caplog):
+    """Test that pricing calculation creates proper audit log."""
+    with caplog.at_level(logging.INFO):
+        result = calculate_price({"instrument_id": "TEST_001"})
+    
+    # Verify audit log was created
+    assert "CALCULATION_COMPLETE" in caplog.text
+    assert "TEST_001" in caplog.text
+    
+    # Check structured log fields
+    log_records = [r for r in caplog.records if r.levelname == "INFO"]
+    assert len(log_records) >= 1
+    assert hasattr(log_records[0], "event_type")
+
+
+def test_error_logging_includes_context(caplog):
+    """Test that errors are logged with full context."""
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(ValueError):
+            calculate_price({"invalid": "params"})
+    
+    # Verify error was logged
+    assert "ERROR" in caplog.text
+    error_records = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert len(error_records) == 1
+    assert error_records[0].exc_info is not None  # Stack trace included
 ```
 
 #### Monitoring and Alerting
@@ -662,7 +1111,7 @@ When responding in this repository:
 - Avoid over-explaining financial concepts or basic programming
 - Be **opinionated and decisive**:
   - Prefer object-oriented designs over procedural scripts
-  - Prefer `unittest` over alternative testing frameworks (pytest acceptable)
+  - Use `pytest` as the standard testing framework with fixtures and parametrization
   - Prefer improvements that increase clarity, type safety, test coverage, and performance
   - Prefer industry-standard libraries over custom implementations
 
