@@ -30,6 +30,7 @@ All new files and code must respect this structure:
 ├── config/             # Configuration files (e.g., config.json, risk_params.yaml)
 ├── inputs/             # Input data files - market data, reference data (ignored by Git)
 ├── outputs/            # Output data/results - reports, charts, positions (ignored by Git)
+├── logs/               # Application logs - audit trails, error logs (ignored by Git)
 ├── notebooks/          # Jupyter notebooks for research and exploratory analysis
 ├── scripts/            # Standalone scripts for data pipelines, batch processing
 ├── src/                # Main package source code (Python package)
@@ -38,7 +39,7 @@ All new files and code must respect this structure:
 │   ├── data/           # Data access layer (loaders, transformers, validators)
 │   ├── models/         # Financial models (pricing, risk, forecasting)
 │   ├── analytics/      # Analytics and metrics computation
-│   ├── utils/          # Utility functions and helpers
+│   ├── utils/          # Utility functions and helpers (including logging configuration)
 │   └── exceptions.py   # Custom exception definitions
 ├── tests/              # Unit and integration tests (mirrors src/ structure)
 │   ├── unit/
@@ -56,7 +57,8 @@ All new files and code must respect this structure:
 ### Rules:
 - Place all library/application code under `src/` in a proper Python package
 - Place all tests under `tests/`, mirroring the `src/` package structure
-- Treat `.venv/`, `inputs/`, and `outputs/` as generated/ignored content
+- Treat `.venv/`, `inputs/`, `outputs/`, and `logs/` as generated/ignored content
+- Use `logs/` for all application logging output (required for audit and compliance)
 - Use `notebooks/` for exploratory data analysis and research documentation
 - Use `scripts/` for production pipelines and batch jobs
 - Keep sensitive data, credentials, and proprietary algorithms out of version control
@@ -176,6 +178,212 @@ Copilot must follow these standards when creating or editing code:
   - Version control model parameters and configurations
   - Log all data transformations and calculation steps
 
+### Logging Standards
+
+**ALL code must implement comprehensive logging for audit, compliance, and debugging purposes.**
+
+#### Core Requirements
+- Use Python's built-in `logging` module (never use `print()` statements in production code)
+- All logs must be written to the `logs/` directory
+- The `logs/` directory must be ignored by Git (add to `.gitignore`)
+- Logs must include high-precision timestamps (ISO 8601 format with timezone)
+- Implement structured logging with consistent formatting for automated parsing
+- Use appropriate log levels: DEBUG, INFO, WARNING, ERROR, CRITICAL
+
+#### Log File Organization
+Logs must be organized by purpose and automatically rotated:
+```
+logs/
+├── application.log          # General application logs
+├── audit.log                # Audit trail for compliance (calculations, data access)
+├── error.log                # Error and exception logs only
+├── performance.log          # Performance metrics and profiling
+└── archive/                 # Rotated log files
+    ├── application.log.2026-01-01
+    ├── audit.log.2026-01-01
+    └── ...
+```
+
+#### Logging Configuration Standards
+- **Log Format**: Include timestamp (with milliseconds), log level, module name, function name, line number, and message
+- **Timestamp Format**: ISO 8601 with timezone: `YYYY-MM-DDTHH:MM:SS.fff+00:00`
+- **Encoding**: UTF-8
+- **File Rotation**: 
+  - Rotate daily at midnight (UTC)
+  - Keep minimum 90 days for compliance (configurable per regulatory requirements)
+  - Maximum file size: 100MB before rotation
+  - Compress rotated files (gzip)
+- **Log Levels by Environment**:
+  - Development: DEBUG
+  - Staging: INFO
+  - Production: WARNING (with INFO for audit logs)
+
+#### What to Log
+
+**REQUIRED Logging (for audit and compliance)**:
+- **All financial calculations**:
+  - Input parameters (market data, model parameters)
+  - Calculation start/end timestamps
+  - Intermediate results (if relevant for audit)
+  - Final results
+  - Any assumptions or approximations used
+- **Data access and modifications**:
+  - Source of data (file path, database, API endpoint)
+  - Data load timestamps
+  - Data validation results
+  - Any data transformations applied
+- **User actions** (if multi-user system):
+  - User ID and action performed
+  - Timestamp of action
+  - Resources accessed or modified
+- **System state changes**:
+  - Configuration changes
+  - Model parameter updates
+  - Reference data updates
+- **Errors and exceptions**:
+  - Full stack traces
+  - Context (what operation was being performed)
+  - Input data that caused the error (if safe to log)
+  - Recovery actions taken
+
+**RECOMMENDED Logging**:
+- Performance metrics (execution time for expensive operations)
+- Cache hits/misses
+- External API calls (request/response metadata, not sensitive data)
+- Warnings about data quality issues or anomalies
+
+**NEVER Log**:
+- Personally Identifiable Information (PII)
+- Credentials, API keys, or secrets
+- Full credit card numbers or account numbers
+- Encryption keys or tokens
+- Proprietary trading algorithms (log only metadata/identifiers)
+
+#### Structured Logging Fields
+
+For audit and compliance, include these fields in structured log entries:
+```python
+{
+    "timestamp": "2026-01-08T13:10:44.123+00:00",
+    "level": "INFO",
+    "logger": "src.models.pricing",
+    "function": "calculate_option_price",
+    "line": 142,
+    "message": "Black-Scholes calculation completed",
+    "event_type": "CALCULATION",  # CALCULATION, DATA_ACCESS, ERROR, etc.
+    "user_id": "analyst_123",
+    "session_id": "550e8400-e29b-41d4-a716-446655440000",
+    "execution_time_ms": 45.2,
+    "data": {
+        "instrument_id": "OPT_AAPL_20260115_150C",
+        "spot_price": 145.50,
+        "strike": 150.00,
+        "volatility": 0.25,
+        "result": 3.45,
+        "model_version": "bs_v1.2.3"
+    }
+}
+```
+
+#### Log Retention and Archival
+- **Active Logs**: Keep in `logs/` directory
+- **Archived Logs**: Move to `logs/archive/` after rotation
+- **Retention Policy**:
+  - Audit logs: Minimum 7 years (or per regulatory requirements)
+  - Application logs: Minimum 90 days
+  - Error logs: Minimum 1 year
+  - Performance logs: Minimum 30 days
+- **Archival Format**: Compress with gzip, preserve timestamps in filename
+- **Access Controls**: Restrict access to logs based on role (read-only for analysts, read-write for admins)
+
+#### Performance Considerations
+- Use asynchronous logging for high-frequency operations
+- Buffer log writes (flush every 1 second or on error)
+- For performance-critical paths, use conditional logging: `if logger.isEnabledFor(logging.DEBUG)`
+- Consider separate log files for high-volume debug logging
+- Monitor log file sizes and disk usage
+
+#### Example Usage
+
+**Basic logging in a module**:
+```python
+import logging
+from typing import Dict, Any
+from decimal import Decimal
+
+logger = logging.getLogger(__name__)
+
+def calculate_price(params: Dict[str, Any]) -> Decimal:
+    """Calculate option price with comprehensive audit logging."""
+    logger.info(
+        "Starting price calculation",
+        extra={
+            "event_type": "CALCULATION_START",
+            "instrument_id": params.get("instrument_id"),
+            "model": "Black-Scholes",
+        }
+    )
+    
+    try:
+        # Perform calculation
+        result = Decimal("3.45")  # Placeholder
+        
+        logger.info(
+            "Price calculation completed",
+            extra={
+                "event_type": "CALCULATION_COMPLETE",
+                "instrument_id": params.get("instrument_id"),
+                "result": float(result),
+                "input_params": params,  # Ensure no sensitive data
+            }
+        )
+        
+        return result
+        
+    except Exception as e:
+        logger.error(
+            f"Price calculation failed: {str(e)}",
+            extra={
+                "event_type": "CALCULATION_ERROR",
+                "instrument_id": params.get("instrument_id"),
+                "error_type": type(e).__name__,
+            },
+            exc_info=True  # Include full stack trace
+        )
+        raise
+```
+
+**Logging configuration should be centralized** in `src/utils/logging_config.py` (see template in Common Patterns section below).
+
+#### Testing Logging
+- Use `unittest.mock` to capture log output in tests
+- Verify that critical operations generate expected log entries
+- Test log rotation and archival mechanisms
+- Validate log format and required fields
+- Example:
+```python
+import unittest
+from unittest.mock import patch
+import logging
+
+class TestLogging(unittest.TestCase):
+    def test_calculation_logs_audit_trail(self):
+        with patch('logging.Logger.info') as mock_log:
+            result = calculate_price({"instrument_id": "TEST_001"})
+            
+            # Verify audit log was created
+            mock_log.assert_called()
+            call_args = mock_log.call_args
+            self.assertIn("CALCULATION_COMPLETE", str(call_args))
+```
+
+#### Monitoring and Alerting
+- Configure alerts for ERROR and CRITICAL level logs in production
+- Monitor log file growth rates
+- Set up automated log analysis for anomaly detection
+- Create dashboards for key metrics extracted from logs
+- Integrate with centralized logging systems (e.g., ELK stack, Splunk) for enterprise deployments
+
 ---
 
 ## Required Files Copilot Should Maintain
@@ -193,6 +401,7 @@ env/
 # Data directories
 inputs/
 outputs/
+logs/
 
 # Python artifacts
 __pycache__/
@@ -618,6 +827,436 @@ class RiskAnalytics:
             Uses historical simulation method.
         """
         return np.percentile(returns, (1 - self.confidence_level) * 100)
+```
+
+### 4. Logging Configuration Template
+
+**File: `src/utils/logging_config.py`**
+
+This is the **required** centralized logging configuration for all projects:
+
+```python
+"""Centralized logging configuration for audit and compliance.
+
+This module configures logging to meet regulatory requirements:
+- Structured logging with timestamps
+- Multiple log files by severity and purpose
+- Automatic rotation with retention policies
+- Audit trail capabilities
+
+Usage:
+    Import and call setup_logging() at application startup:
+    
+    from src.utils.logging_config import setup_logging
+    
+    setup_logging(log_level="INFO", environment="production")
+"""
+
+import logging
+import logging.handlers
+import json
+import sys
+from pathlib import Path
+from typing import Optional, Dict, Any
+from datetime import datetime, timezone
+import os
+
+
+class StructuredFormatter(logging.Formatter):
+    """JSON formatter for structured logging with audit trail support."""
+    
+    def format(self, record: logging.LogRecord) -> str:
+        """Format log record as JSON.
+        
+        Args:
+            record: Log record to format.
+            
+        Returns:
+            JSON-formatted log string.
+        """
+        # Build base log entry
+        log_entry = {
+            "timestamp": datetime.fromtimestamp(
+                record.created, tz=timezone.utc
+            ).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "module": record.module,
+            "function": record.funcName,
+            "line": record.lineno,
+            "message": record.getMessage(),
+        }
+        
+        # Add thread/process info for debugging
+        if record.levelno >= logging.DEBUG:
+            log_entry["thread"] = record.thread
+            log_entry["process"] = record.process
+        
+        # Add exception info if present
+        if record.exc_info:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        
+        # Add extra fields from logger.info(..., extra={...})
+        if hasattr(record, "event_type"):
+            log_entry["event_type"] = record.event_type
+        if hasattr(record, "user_id"):
+            log_entry["user_id"] = record.user_id
+        if hasattr(record, "session_id"):
+            log_entry["session_id"] = record.session_id
+        if hasattr(record, "execution_time_ms"):
+            log_entry["execution_time_ms"] = record.execution_time_ms
+        if hasattr(record, "data"):
+            log_entry["data"] = record.data
+        
+        return json.dumps(log_entry, default=str)
+
+
+class HumanReadableFormatter(logging.Formatter):
+    """Human-readable formatter for console output."""
+    
+    def __init__(self) -> None:
+        super().__init__(
+            fmt=(
+                "%(asctime)s | %(levelname)-8s | "
+                "%(name)s:%(funcName)s:%(lineno)d | %(message)s"
+            ),
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+
+
+def setup_logging(
+    log_level: str = "INFO",
+    environment: str = "development",
+    log_dir: Optional[Path] = None,
+    enable_console: bool = True,
+) -> None:
+    """Configure application-wide logging.
+    
+    This function must be called once at application startup before any
+    logging occurs. It configures:
+    - Multiple log files with rotation
+    - Structured JSON logging for machine parsing
+    - Console logging for development
+    - Appropriate retention policies
+    
+    Args:
+        log_level: Minimum log level (DEBUG, INFO, WARNING, ERROR, CRITICAL).
+        environment: Deployment environment (development, staging, production).
+        log_dir: Directory for log files (default: ./logs/).
+        enable_console: Whether to log to console (True for dev, False for prod).
+    
+    Example:
+        >>> setup_logging(log_level="INFO", environment="production")
+        >>> logger = logging.getLogger(__name__)
+        >>> logger.info("Application started")
+    """
+    # Create logs directory
+    if log_dir is None:
+        log_dir = Path("logs")
+    log_dir.mkdir(exist_ok=True)
+    
+    # Create archive subdirectory
+    archive_dir = log_dir / "archive"
+    archive_dir.mkdir(exist_ok=True)
+    
+    # Get root logger
+    root_logger = logging.getLogger()
+    root_logger.setLevel(getattr(logging, log_level.upper()))
+    
+    # Remove existing handlers to avoid duplicates
+    root_logger.handlers.clear()
+    
+    # Create formatters
+    json_formatter = StructuredFormatter()
+    human_formatter = HumanReadableFormatter()
+    
+    # 1. Application log - All logs (INFO and above)
+    app_handler = logging.handlers.TimedRotatingFileHandler(
+        filename=log_dir / "application.log",
+        when="midnight",
+        interval=1,
+        backupCount=90,  # Keep 90 days
+        encoding="utf-8",
+        utc=True,
+    )
+    app_handler.setLevel(logging.INFO)
+    app_handler.setFormatter(json_formatter)
+    app_handler.suffix = "%Y-%m-%d"  # Append date to rotated files
+    root_logger.addHandler(app_handler)
+    
+    # 2. Audit log - INFO level for compliance tracking
+    audit_handler = logging.handlers.TimedRotatingFileHandler(
+        filename=log_dir / "audit.log",
+        when="midnight",
+        interval=1,
+        backupCount=2555,  # Keep 7 years for regulatory compliance
+        encoding="utf-8",
+        utc=True,
+    )
+    audit_handler.setLevel(logging.INFO)
+    audit_handler.setFormatter(json_formatter)
+    audit_handler.suffix = "%Y-%m-%d"
+    # Add filter to only log events with event_type (audit events)
+    audit_handler.addFilter(lambda record: hasattr(record, "event_type"))
+    root_logger.addHandler(audit_handler)
+    
+    # 3. Error log - ERROR and above only
+    error_handler = logging.handlers.TimedRotatingFileHandler(
+        filename=log_dir / "error.log",
+        when="midnight",
+        interval=1,
+        backupCount=365,  # Keep 1 year
+        encoding="utf-8",
+        utc=True,
+    )
+    error_handler.setLevel(logging.ERROR)
+    error_handler.setFormatter(json_formatter)
+    error_handler.suffix = "%Y-%m-%d"
+    root_logger.addHandler(error_handler)
+    
+    # 4. Performance log - Performance metrics only
+    perf_handler = logging.handlers.TimedRotatingFileHandler(
+        filename=log_dir / "performance.log",
+        when="midnight",
+        interval=1,
+        backupCount=30,  # Keep 30 days
+        encoding="utf-8",
+        utc=True,
+    )
+    perf_handler.setLevel(logging.DEBUG)
+    perf_handler.setFormatter(json_formatter)
+    perf_handler.suffix = "%Y-%m-%d"
+    # Filter for performance events
+    perf_handler.addFilter(
+        lambda record: hasattr(record, "execution_time_ms")
+    )
+    root_logger.addHandler(perf_handler)
+    
+    # 5. Console handler (for development)
+    if enable_console:
+        console_handler = logging.StreamHandler(sys.stdout)
+        console_handler.setLevel(logging.DEBUG if environment == "development" else logging.INFO)
+        console_handler.setFormatter(human_formatter)
+        root_logger.addHandler(console_handler)
+    
+    # Log startup
+    startup_logger = logging.getLogger(__name__)
+    startup_logger.info(
+        f"Logging configured",
+        extra={
+            "event_type": "SYSTEM_STARTUP",
+            "data": {
+                "log_level": log_level,
+                "environment": environment,
+                "log_dir": str(log_dir),
+                "console_enabled": enable_console,
+            },
+        },
+    )
+
+
+def get_logger(name: str) -> logging.Logger:
+    """Get a logger instance with the given name.
+    
+    Args:
+        name: Logger name (typically __name__).
+    
+    Returns:
+        Configured logger instance.
+    
+    Example:
+        >>> logger = get_logger(__name__)
+        >>> logger.info("Processing started")
+    """
+    return logging.getLogger(name)
+
+
+class AuditLogger:
+    """Specialized logger for audit trail events.
+    
+    This class provides convenience methods for logging events that require
+    audit trails for compliance purposes.
+    """
+    
+    def __init__(self, logger_name: str) -> None:
+        self.logger = logging.getLogger(logger_name)
+    
+    def log_calculation(
+        self,
+        operation: str,
+        inputs: Dict[str, Any],
+        result: Any,
+        execution_time_ms: float,
+        user_id: Optional[str] = None,
+    ) -> None:
+        """Log a financial calculation for audit trail.
+        
+        Args:
+            operation: Name of the calculation (e.g., "Black-Scholes Pricing").
+            inputs: Input parameters used in calculation.
+            result: Calculation result.
+            execution_time_ms: Execution time in milliseconds.
+            user_id: Optional user identifier.
+        """
+        self.logger.info(
+            f"Calculation: {operation}",
+            extra={
+                "event_type": "CALCULATION",
+                "user_id": user_id or "system",
+                "execution_time_ms": execution_time_ms,
+                "data": {
+                    "operation": operation,
+                    "inputs": inputs,
+                    "result": result,
+                },
+            },
+        )
+    
+    def log_data_access(
+        self,
+        source: str,
+        operation: str,
+        record_count: int,
+        user_id: Optional[str] = None,
+    ) -> None:
+        """Log data access for audit trail.
+        
+        Args:
+            source: Data source (file path, database, API).
+            operation: Type of operation (READ, WRITE, DELETE).
+            record_count: Number of records accessed.
+            user_id: Optional user identifier.
+        """
+        self.logger.info(
+            f"Data access: {operation} from {source}",
+            extra={
+                "event_type": "DATA_ACCESS",
+                "user_id": user_id or "system",
+                "data": {
+                    "source": source,
+                    "operation": operation,
+                    "record_count": record_count,
+                },
+            },
+        )
+    
+    def log_parameter_change(
+        self,
+        parameter_name: str,
+        old_value: Any,
+        new_value: Any,
+        user_id: Optional[str] = None,
+    ) -> None:
+        """Log parameter or configuration change.
+        
+        Args:
+            parameter_name: Name of the parameter changed.
+            old_value: Previous value.
+            new_value: New value.
+            user_id: Optional user identifier.
+        """
+        self.logger.warning(
+            f"Parameter changed: {parameter_name}",
+            extra={
+                "event_type": "PARAMETER_CHANGE",
+                "user_id": user_id or "system",
+                "data": {
+                    "parameter": parameter_name,
+                    "old_value": old_value,
+                    "new_value": new_value,
+                },
+            },
+        )
+
+
+# Example usage in application startup (e.g., src/__init__.py or main script)
+if __name__ == "__main__":
+    # Configure logging at startup
+    setup_logging(
+        log_level="INFO",
+        environment=os.getenv("ENVIRONMENT", "development"),
+        enable_console=True,
+    )
+    
+    # Use in code
+    logger = get_logger(__name__)
+    logger.info("Application initialized")
+    
+    # Use audit logger
+    audit = AuditLogger(__name__)
+    audit.log_calculation(
+        operation="Option Pricing",
+        inputs={"spot": 100, "strike": 105, "volatility": 0.2},
+        result=3.45,
+        execution_time_ms=12.5,
+        user_id="analyst_001",
+    )
+```
+
+**Usage in Application Code**:
+
+```python
+# In any module (e.g., src/models/pricing.py)
+import logging
+import time
+from typing import Dict, Any
+from decimal import Decimal
+
+logger = logging.getLogger(__name__)
+
+def calculate_option_price(params: Dict[str, Any]) -> Decimal:
+    """Calculate option price with full audit logging."""
+    start_time = time.perf_counter()
+    
+    logger.info(
+        "Starting option price calculation",
+        extra={
+            "event_type": "CALCULATION_START",
+            "data": {
+                "instrument_id": params.get("instrument_id"),
+                "model": "Black-Scholes",
+            },
+        },
+    )
+    
+    try:
+        # Perform calculation
+        result = Decimal("3.45")  # Actual calculation here
+        
+        execution_time = (time.perf_counter() - start_time) * 1000
+        
+        logger.info(
+            "Option price calculation completed",
+            extra={
+                "event_type": "CALCULATION_COMPLETE",
+                "execution_time_ms": execution_time,
+                "data": {
+                    "instrument_id": params.get("instrument_id"),
+                    "spot": params.get("spot"),
+                    "strike": params.get("strike"),
+                    "volatility": params.get("volatility"),
+                    "result": float(result),
+                    "model_version": "1.0.0",
+                },
+            },
+        )
+        
+        return result
+        
+    except Exception as e:
+        logger.error(
+            f"Option price calculation failed: {str(e)}",
+            extra={
+                "event_type": "CALCULATION_ERROR",
+                "data": {
+                    "instrument_id": params.get("instrument_id"),
+                    "error_type": type(e).__name__,
+                    "inputs": params,
+                },
+            },
+            exc_info=True,
+        )
+        raise
 ```
 
 ---
