@@ -1,5 +1,5 @@
 # GitHub Copilot Project Instructions
-## Quantitative Finance Team - Goldman Sachs
+## Quantitative Finance Team - Bank of America
 
 These instructions define how Copilot should generate and modify code for quantitative finance projects in this repository.
 
@@ -1155,7 +1155,7 @@ If a user request conflicts with these instructions, Copilot should:
 - All code must be peer-reviewed before merging
 - Document any assumptions or approximations
 - Flag any potential numerical instability or performance bottlenecks
-- Ensure compliance with internal Goldman Sachs coding standards
+- Ensure compliance with internal Bank of America coding standards
 
 ### Reproducibility
 - Pin exact dependency versions in production environments
@@ -1724,7 +1724,7 @@ These enhanced instructions maintain the core principles of the original documen
 8. **Comprehensive documentation**: Examples, references, and mathematical context
 
 These instructions ensure that GitHub Copilot generates code that is:
-- **Professional**: Following Goldman Sachs engineering standards
+- **Professional**: Following Bank of America engineering standards
 - **Robust**: Well-tested, type-safe, and error-handled
 - **Performant**: Optimized for numerical computations
 - **Maintainable**: Clear structure, documentation, and reproducibility
