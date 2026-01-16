@@ -12,9 +12,9 @@ These instructions define how Copilot should generate and modify code for quanti
   - Favor classes, composition, encapsulation, and clear interfaces
   - Avoid script-style or procedural code except for minimal entrypoints
   - Design for extensibility and reusability across multiple research projects
-- **Package Management**: pip with venv (or conda for financial libraries requiring specialized builds)
+- **Package Management**: uv (fast, Rust-based package installer and resolver)
 - **Testing Framework**: pytest (with powerful fixtures, parametrization, and plugins)
-- **Packaging**: Installable with `pip install .` using pyproject.toml with src/ layout
+- **Packaging**: Installable with `uv pip install .` using pyproject.toml with src/ layout
 - **Repository Host**: GitHub Enterprise (internal) or GitHub (for open-source derivatives)
 - **Data Handling**: Pandas, NumPy, and Polars for high-performance operations
 - **Financial Domain**: Time-series analysis, risk modeling, portfolio optimization, derivatives pricing, and backtesting
@@ -26,7 +26,8 @@ These instructions define how Copilot should generate and modify code for quanti
 All new files and code must respect this structure:
 
 ```
-├── .venv/              # Virtual environment (ignored by Git)
+├── .python-version     # Python version for uv (e.g., "3.11")
+├── .venv/              # Virtual environment (ignored by Git, managed by uv)
 ├── config/             # Configuration files (e.g., config.json, risk_params.yaml)
 ├── inputs/             # Input data files - market data, reference data (ignored by Git)
 ├── outputs/            # Output data/results - reports, charts, positions (ignored by Git)
@@ -34,30 +35,33 @@ All new files and code must respect this structure:
 ├── notebooks/          # Jupyter notebooks for research and exploratory analysis
 ├── scripts/            # Standalone scripts for data pipelines, batch processing
 ├── src/                # Main package source code (Python package)
-│   ├── __init__.py
-│   ├── core/           # Core business logic (models, analytics, calculations)
-│   ├── data/           # Data access layer (loaders, transformers, validators)
-│   ├── models/         # Financial models (pricing, risk, forecasting)
-│   ├── analytics/      # Analytics and metrics computation
-│   ├── utils/          # Utility functions and helpers (including logging configuration)
-│   └── exceptions.py   # Custom exception definitions
+│   └── <package_name>/ # Your package (e.g., quant_toolkit)
+│       ├── __init__.py
+│       ├── core/           # Core business logic (models, analytics, calculations)
+│       ├── data/           # Data access layer (loaders, transformers, validators)
+│       ├── models/         # Financial models (pricing, risk, forecasting)
+│       ├── analytics/      # Analytics and metrics computation
+│       ├── utils/          # Utility functions and helpers (including logging configuration)
+│       └── exceptions.py   # Custom exception definitions
 ├── tests/              # Unit and integration tests (mirrors src/ structure)
+│   ├── conftest.py     # Shared pytest fixtures
 │   ├── unit/
 │   ├── integration/
 │   └── fixtures/       # Test data and mock objects
 ├── docs/               # Sphinx or MkDocs documentation
 ├── .gitignore
-├── requirements.txt    # Production dependencies
-├── requirements-dev.txt # Development dependencies (testing, linting, formatting)
 ├── README.md
-├── pyproject.toml
+├── pyproject.toml      # Project metadata, dependencies, and tool configuration
+├── uv.lock             # Lockfile for reproducible installs (managed by uv, commit to Git)
 └── .pre-commit-config.yaml  # Git hooks for code quality
 ```
 
 ### Rules:
-- Place all library/application code under `src/` in a proper Python package
+- Place all library/application code under `src/<package_name>/` in a proper Python package
 - Place all tests under `tests/`, mirroring the `src/` package structure
 - Treat `.venv/`, `inputs/`, `outputs/`, and `logs/` as generated/ignored content
+- **Commit `uv.lock`** to version control for reproducible builds across environments
+- **Commit `.python-version`** to ensure consistent Python version across the team
 - Use `logs/` for all application logging output (required for audit and compliance)
 - Use `notebooks/` for exploratory data analysis and research documentation
 - Use `scripts/` for production pipelines and batch jobs
@@ -857,6 +861,12 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Type checking and linting caches
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
@@ -881,37 +891,82 @@ Thumbs.db
 *.pem
 credentials.json
 secrets.yaml
+
+# Note: Do NOT ignore these uv files - they should be committed:
+# - uv.lock (lockfile for reproducible installs)
+# - .python-version (Python version specification)
 ```
 
 ### 2. `pyproject.toml`
-Configure packaging to use `src/` layout:
-```toml
-[build-system]
-requires = ["setuptools>=61.0", "wheel"]
-build-backend = "setuptools.build_meta"
 
+This is the **single source of truth** for project metadata, dependencies, and tool configuration. uv uses this file directly—no separate `requirements.txt` files needed.
+
+```toml
 [project]
-name = "quant-project"
+name = "quant-toolkit"
 version = "0.1.0"
 description = "Quantitative finance toolkit"
+readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.24",
     "pandas>=2.0",
     "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "matplotlib>=3.7",
+    "seaborn>=0.12",
+    "python-dateutil>=2.8",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=7.0",
-    "black>=23.0",
-    "mypy>=1.0",
-    "ruff>=0.1.0",
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "pytest-mock>=3.11",
+    "pytest-xdist>=3.3",
+    "hypothesis>=6.82",
+    "black>=23.7",
+    "isort>=5.12",
+    "mypy>=1.5",
+    "ruff>=0.1",
+    "pre-commit>=3.3",
+]
+notebook = [
+    "jupyter>=1.0",
+    "ipython>=8.14",
+    "jupyterlab>=4.0",
+]
+
+[project.scripts]
+# Define CLI entry points here
+# quant-cli = "quant_toolkit.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/quant_toolkit"]
+
+# uv-specific configuration
+[tool.uv]
+dev-dependencies = [
+    "pytest>=7.4",
+    "pytest-cov>=4.1",
+    "pytest-mock>=3.11",
+    "hypothesis>=6.82",
+    "black>=23.7",
+    "mypy>=1.5",
+    "ruff>=0.1",
 ]
 
 [tool.black]
 line-length = 100
 target-version = ['py311']
+
+[tool.isort]
+profile = "black"
+line_length = 100
 
 [tool.mypy]
 python_version = "3.11"
@@ -919,40 +974,103 @@ strict = true
 warn_return_any = true
 warn_unused_configs = true
 
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = ["E", "F", "I", "N", "W", "UP"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "unit: Fast unit tests",
+    "integration: Integration tests",
+    "slow: Slow tests (Monte Carlo, backtests)",
+    "regression: Regression tests against known values",
+]
+addopts = [
+    "-v",
+    "--strict-markers",
+    "--cov=src",
+    "--cov-report=term-missing",
+    "--tb=short",
+]
 ```
 
-### 3. `requirements.txt`
-Core runtime dependencies:
+### 3. `.python-version`
+
+Specifies the Python version for the project. uv reads this file when creating virtual environments:
 ```
-numpy>=1.24.0
-pandas>=2.0.0
-scipy>=1.11.0
-scikit-learn>=1.3.0
-matplotlib>=3.7.0
-seaborn>=0.12.0
-python-dateutil>=2.8.0
-pytz>=2023.3
+3.11
 ```
 
-### 4. `requirements-dev.txt`
-Development dependencies:
-```
--r requirements.txt
-pytest>=7.4.0
-pytest-cov>=4.1.0
-black>=23.7.0
-isort>=5.12.0
-mypy>=1.5.0
-ruff>=0.0.285
-jupyter>=1.0.0
-ipython>=8.14.0
-pre-commit>=3.3.0
+### 4. `uv.lock`
+
+This lockfile is **automatically generated and managed by uv**. It contains exact resolved versions of all dependencies for reproducible installs across environments.
+
+**Important**:
+- ✅ **Commit to version control** - ensures reproducible builds
+- ❌ **Never edit manually** - let uv manage this file
+- 🔄 **Updated automatically** when running `uv add`, `uv remove`, or `uv lock`
+
+### 5. Dependency Management with uv
+
+**uv replaces pip and requirements.txt files** with a modern, fast workflow:
+
+#### Common Commands
+```bash
+# Initialize a new project
+uv init quant-project
+cd quant-project
+
+# Add a production dependency
+uv add numpy pandas scipy
+
+# Add a development dependency
+uv add --dev pytest pytest-cov black ruff
+
+# Add an optional dependency group
+uv add --optional notebook jupyter jupyterlab
+
+# Remove a dependency
+uv remove seaborn
+
+# Update a specific package to latest compatible version
+uv lock --upgrade-package pandas
+
+# Update all dependencies
+uv lock --upgrade
+
+# Sync environment with lockfile (install all dependencies)
+uv sync
+
+# Sync including dev dependencies
+uv sync --dev
+
+# Run a command in the project environment
+uv run python scripts/run_backtest.py
+uv run pytest
+
+# Run a script defined in pyproject.toml
+uv run quant-cli --help
 ```
 
-### 5. `README.md`
+#### Migrating from requirements.txt
+If you have existing requirements files, migrate to uv:
+```bash
+# Import dependencies from requirements.txt
+uv add -r requirements.txt
+
+# Import dev dependencies
+uv add --dev -r requirements-dev.txt
+
+# Then remove the old files (they're now in pyproject.toml)
+rm requirements.txt requirements-dev.txt
+```
+
+### 6. `README.md`
 Must contain:
 ```markdown
 # Project Title
@@ -969,6 +1087,19 @@ Brief description of the quantitative finance project.
 ### Prerequisites
 - Python 3.11+
 - Git
+- uv (recommended) or pip
+
+### Installing uv
+```bash
+# macOS/Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Or with Homebrew (macOS)
+brew install uv
+
+# Or with pip
+pip install uv
+```
 
 ### Installation
 ```bash
@@ -976,23 +1107,18 @@ Brief description of the quantitative finance project.
 git clone <repo-url>
 cd <project-dir>
 
-# Create virtual environment
-python -m venv .venv
+# Create virtual environment and install dependencies (one command)
+uv sync --dev
+
+# Activate virtual environment (optional - uv run handles this automatically)
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
-
-# Install package in editable mode
-pip install -e .
 ```
 
 ## Usage
 
 ### Basic Example
 ```python
-from src.models import PricingModel
+from quant_toolkit.models import PricingModel
 
 model = PricingModel()
 result = model.calculate()
@@ -1000,6 +1126,10 @@ result = model.calculate()
 
 ### Running Scripts
 ```bash
+# Using uv run (manages environment automatically)
+uv run python scripts/run_backtest.py --config config/backtest_config.json
+
+# Or with activated environment
 python scripts/run_backtest.py --config config/backtest_config.json
 ```
 
@@ -1007,50 +1137,61 @@ python scripts/run_backtest.py --config config/backtest_config.json
 
 ### Run all tests
 ```bash
-python -m pytest tests/
+uv run pytest
 ```
 
 ### Run with coverage
 ```bash
-python -m pytest --cov=src --cov-report=html tests/
+uv run pytest --cov=src --cov-report=html
 ```
 
 ### Run specific test suite
 ```bash
-python -m pytest tests/unit/test_pricing.py
+uv run pytest tests/unit/test_pricing.py -v
 ```
 
 ## Development
 
+### Adding dependencies
+```bash
+# Add production dependency
+uv add requests
+
+# Add development dependency
+uv add --dev hypothesis
+```
+
 ### Code formatting
 ```bash
-black src/ tests/
-isort src/ tests/
+uv run black src/ tests/
+uv run isort src/ tests/
 ```
 
 ### Type checking
 ```bash
-mypy src/
+uv run mypy src/
 ```
 
 ### Linting
 ```bash
-ruff check src/ tests/
+uv run ruff check src/ tests/
 ```
 
 ## Project Structure
-- `src/`: Source code
+- `src/quant_toolkit/`: Source code
 - `tests/`: Test suites
 - `notebooks/`: Research notebooks
 - `scripts/`: Production scripts
 - `config/`: Configuration files
 - `docs/`: Documentation
+- `pyproject.toml`: Project configuration and dependencies
+- `uv.lock`: Dependency lockfile (commit to Git)
 
 ## Contributing
 - Follow PEP 8 style guide
 - Write tests for new features
 - Update documentation
-- Use pre-commit hooks
+- Use pre-commit hooks: `uv run pre-commit install`
 
 ## References
 - [Academic papers or industry standards]
@@ -1134,7 +1275,7 @@ If a user request conflicts with these instructions, Copilot should:
 1. Briefly note the conflict
 2. Propose a solution that still aligns as much as possible with:
    - The OOP design paradigm
-   - The `src/` + `tests/` + pip-installable structure
+   - The `src/` + `tests/` + uv/pip-installable structure
    - Financial best practices and industry standards
    - Regulatory and compliance considerations (transparency, auditability)
 
