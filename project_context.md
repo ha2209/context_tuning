@@ -1,5 +1,5 @@
 # GitHub Copilot Project Instructions
-## Quantitative Finance Team - Bank of America
+## Quantitative Finance Team
 
 These instructions define how Copilot should generate and modify code for quantitative finance projects in this repository.
 
@@ -14,7 +14,7 @@ These instructions define how Copilot should generate and modify code for quanti
   - Design for extensibility and reusability across multiple research projects
 - **Package Management**: uv (fast, Rust-based package installer and resolver)
 - **Testing Framework**: pytest (with powerful fixtures, parametrization, and plugins)
-- **Packaging**: Installable with `uv pip install .` using pyproject.toml with src/ layout
+- **Packaging**: Installable with `uv sync` using pyproject.toml with src/ layout
 - **Repository Host**: GitHub Enterprise (internal) or GitHub (for open-source derivatives)
 - **Data Handling**: Pandas, NumPy, and Polars for high-performance operations
 - **Financial Domain**: Time-series analysis, risk modeling, portfolio optimization, derivatives pricing, and backtesting
@@ -1296,7 +1296,7 @@ If a user request conflicts with these instructions, Copilot should:
 - All code must be peer-reviewed before merging
 - Document any assumptions or approximations
 - Flag any potential numerical instability or performance bottlenecks
-- Ensure compliance with internal Bank of America coding standards
+- Ensure compliance with internal coding standards
 
 ### Reproducibility
 - Pin exact dependency versions in production environments
@@ -1865,7 +1865,7 @@ These enhanced instructions maintain the core principles of the original documen
 8. **Comprehensive documentation**: Examples, references, and mathematical context
 
 These instructions ensure that GitHub Copilot generates code that is:
-- **Professional**: Following Bank of America engineering standards
+- **Professional**: Following enterprise engineering standards
 - **Robust**: Well-tested, type-safe, and error-handled
 - **Performant**: Optimized for numerical computations
 - **Maintainable**: Clear structure, documentation, and reproducibility
